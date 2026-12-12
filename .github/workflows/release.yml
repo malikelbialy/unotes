@@ -61,9 +61,14 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
+      - name: Install Flutter (stable)
+        shell: pwsh
+        run: |
+          git clone --depth 1 -b stable https://github.com/flutter/flutter.git "$env:RUNNER_TEMP\flutter"
+          "$env:RUNNER_TEMP\flutter\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Flutter version
+        shell: pwsh
+        run: flutter --version
       - name: Complete missing platform folders
         run: set -o pipefail; flutter create --org com.malikelbialy --platforms=android,windows . 2>&1 | tee -a "$RUNNER_TEMP/ci.log"
       - run: set -o pipefail; flutter pub get 2>&1 | tee -a "$RUNNER_TEMP/ci.log"
