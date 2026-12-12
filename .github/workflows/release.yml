@@ -1,0 +1,89 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Complete missing platform folders
+        run: flutter create --org com.malikelbialy --platforms=android,windows .
+      - name: Set app name and package id
+        run: |
+          sed -i 's/android:label="[^"]*"/android:label="UNotes"/' android/app/src/main/AndroidManifest.xml
+          sed -i -E 's/applicationId = "[^"]+"/applicationId = "com.malikelbialy.unotes"/' android/app/build.gradle.kts
+          grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml || \
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - run: cp build/app/outputs/flutter-apk/app-release.apk unotes.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: unotes.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Complete missing platform folders
+        run: flutter create --org com.malikelbialy --platforms=android,windows .
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath unotes-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: unotes-windows.zip
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Read version
+        id: v
+        run: |
+          echo "version=$(grep -E '^version:' pubspec.yaml | sed -E 's/version: *([0-9.]+).*/\1/')" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}-build${{ github.run_number }}
+          name: UNotes ${{ steps.v.outputs.version }} (build ${{ github.run_number }})
+          make_latest: true
+          body: |
+            ### Download / تحميل
+            - **Android:** `unotes.apk`, install it directly on the phone (allow installing from this source when Android asks).
+            - **Windows:** `unotes-windows.zip`, extract it, then run the `.exe` inside.
+
+            Built with ❤ by Malik El-Bialy · https://malikelbialy.github.io
+          files: dist/*
