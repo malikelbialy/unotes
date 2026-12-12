@@ -16,6 +16,9 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -25,18 +28,27 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
       - name: Complete missing platform folders
-        run: flutter create --org com.malikelbialy --platforms=android,windows .
+        run: set -o pipefail; flutter create --org com.malikelbialy --platforms=android,windows . 2>&1 | tee -a "$RUNNER_TEMP/ci.log"
       - name: Set app name and package id
         run: |
           sed -i 's/android:label="[^"]*"/android:label="UNotes"/' android/app/src/main/AndroidManifest.xml
           sed -i -E 's/applicationId = "[^"]+"/applicationId = "com.malikelbialy.unotes"/' android/app/build.gradle.kts
           grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml || \
             sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' android/app/src/main/AndroidManifest.xml
-      - run: flutter pub get
-      - run: flutter build apk --release
+      - run: set -o pipefail; flutter pub get 2>&1 | tee -a "$RUNNER_TEMP/ci.log"
+      - run: set -o pipefail; flutter build apk --release 2>&1 | tee -a "$RUNNER_TEMP/ci.log"
       - run: cp build/app/outputs/flutter-apk/app-release.apk unotes.apk
+      - name: Save log for debugging
+        if: failure()
+        run: |
+          LOG="ci-${{ github.job }}.log"
+          tail -c 200000 "$RUNNER_TEMP/ci.log" > "$RUNNER_TEMP/$LOG" 2>/dev/null || echo "no log captured" > "$RUNNER_TEMP/$LOG"
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git checkout -q --orphan "ci-logs-${{ github.job }}"
+          git rm -rfq --cached . ; git clean -fdxq
+          cp "$RUNNER_TEMP/$LOG" .
+          git add "$LOG"; git commit -qm "CI log"; git push -fq origin "ci-logs-${{ github.job }}"
       - uses: actions/upload-artifact@v4
         with:
           name: android
@@ -44,19 +56,31 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
       - name: Complete missing platform folders
-        run: flutter create --org com.malikelbialy --platforms=android,windows .
-      - run: flutter pub get
-      - run: flutter build windows --release
+        run: set -o pipefail; flutter create --org com.malikelbialy --platforms=android,windows . 2>&1 | tee -a "$RUNNER_TEMP/ci.log"
+      - run: set -o pipefail; flutter pub get 2>&1 | tee -a "$RUNNER_TEMP/ci.log"
+      - run: set -o pipefail; flutter build windows --release 2>&1 | tee -a "$RUNNER_TEMP/ci.log"
       - name: Package
         shell: pwsh
         run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath unotes-windows.zip
+      - name: Save log for debugging
+        if: failure()
+        run: |
+          LOG="ci-${{ github.job }}.log"
+          tail -c 200000 "$RUNNER_TEMP/ci.log" > "$RUNNER_TEMP/$LOG" 2>/dev/null || echo "no log captured" > "$RUNNER_TEMP/$LOG"
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git checkout -q --orphan "ci-logs-${{ github.job }}"
+          git rm -rfq --cached . ; git clean -fdxq
+          cp "$RUNNER_TEMP/$LOG" .
+          git add "$LOG"; git commit -qm "CI log"; git push -fq origin "ci-logs-${{ github.job }}"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
